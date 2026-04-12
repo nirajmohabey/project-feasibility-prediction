@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+outputs/*.csv
+outputs/metrics.json
+data/raw/synthetic_planning_snapshot.csv

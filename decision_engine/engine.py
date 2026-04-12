@@ -1,0 +1,125 @@
+"""
+Map predicted outcome probabilities → risk score → gate decision.
+
+Thresholds (t_low, t_high) are tuned on the validation set by minimizing
+expected cost under an explicit cost table (config). No test data is used
+for threshold selection.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+
+@dataclass
+class ThresholdResult:
+    t_low: float
+    t_high: float
+    expected_cost_per_project_val: float
+
+
+def compute_risk_scores(
+    proba: np.ndarray,
+    class_order: list[int],
+    weights: dict[str, float],
+    label_to_name: dict[int, str],
+) -> np.ndarray:
+    """
+    risk = sum_k w[outcome_k] * P(class k), with w[on_track]=0 typically.
+    class_order aligns columns of proba with indices 0..K-1.
+    """
+    name_by_class = {label_to_name[c]: c for c in class_order}
+    w_vec = np.zeros(len(class_order))
+    for i, c in enumerate(class_order):
+        name = label_to_name[c]
+        w_vec[i] = weights.get(name, 0.0)
+    return (proba * w_vec).sum(axis=1)
+
+
+def _decision_for_risk(r: float, t_low: float, t_high: float) -> str:
+    if r <= t_low:
+        return "approve"
+    if r >= t_high:
+        return "reject"
+    return "manual_review"
+
+
+def _cost_of_decision(
+    decision: str,
+    y_true: int,
+    costs: dict[str, dict[str, float]],
+    label_names: dict[int, str],
+) -> float:
+    y_name = label_names[y_true]
+    return float(costs[decision][y_name])
+
+
+def tune_thresholds(
+    risk_val: np.ndarray,
+    y_val: np.ndarray,
+    costs: dict[str, dict[str, float]],
+    label_names: dict[int, str],
+    grid_low_quantiles: np.ndarray | None = None,
+    grid_high_quantiles: np.ndarray | None = None,
+) -> ThresholdResult:
+    """
+    Search (t_low, t_high) as quantiles of risk on validation data.
+    """
+    rq = risk_val.reshape(-1)
+    if grid_low_quantiles is None:
+        grid_low_quantiles = np.linspace(0.05, 0.45, 20)
+    if grid_high_quantiles is None:
+        grid_high_quantiles = np.linspace(0.55, 0.95, 20)
+
+    best = ThresholdResult(t_low=0.0, t_high=1.0, expected_cost_per_project_val=float("inf"))
+
+    for ql in grid_low_quantiles:
+        for qh in grid_high_quantiles:
+            if qh <= ql + 1e-6:
+                continue
+            t_low = float(np.quantile(rq, ql))
+            t_high = float(np.quantile(rq, qh))
+            if t_high <= t_low + 1e-9:
+                continue
+            total = 0.0
+            for r, y in zip(risk_val, y_val):
+                d = _decision_for_risk(float(r), t_low, t_high)
+                total += _cost_of_decision(d, int(y), costs, label_names)
+            mean_c = total / len(y_val)
+            if mean_c < best.expected_cost_per_project_val:
+                best = ThresholdResult(
+                    t_low=t_low,
+                    t_high=t_high,
+                    expected_cost_per_project_val=mean_c,
+                )
+    return best
+
+
+def apply_decisions(
+    risk: np.ndarray,
+    t_low: float,
+    t_high: float,
+) -> list[str]:
+    return [_decision_for_risk(float(r), t_low, t_high) for r in risk]
+
+
+def explain_decision(
+    decision: str,
+    risk: float,
+    t_low: float,
+    t_high: float,
+    proba_row: np.ndarray,
+    class_order: list[int],
+    label_names: dict[int, str],
+) -> str:
+    parts = [
+        f"decision={decision}",
+        f"risk_score={risk:.4f}",
+        f"thresholds=(low={t_low:.4f}, high={t_high:.4f})",
+    ]
+    for j, c in enumerate(class_order):
+        parts.append(f"P({label_names[c]})={proba_row[j]:.4f}")
+    return "; ".join(parts)

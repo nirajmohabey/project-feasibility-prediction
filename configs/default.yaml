@@ -1,0 +1,45 @@
+# Project Risk Scoring — reproducible defaults (edit for your org).
+
+seed: 42
+n_samples: 8000
+
+data:
+  # Optional path to CSV with same columns as synthetic data; if null, DGP runs in memory.
+  external_csv: null
+
+split:
+  test_fraction: 0.2
+  # Of the remaining 80%, this fraction is validation (rest is train).
+  val_fraction_of_trainval: 0.25
+
+models:
+  selected_by: val_macro_f1  # options: val_macro_f1, fixed
+  fixed_model: random_forest
+
+decision:
+  # Risk score = sum_c w[c] * P(class c). on_track weight should be 0.
+  risk_weights:
+    on_track: 0.0
+    delayed: 0.35
+    failed: 0.65
+  # Expected monetary impact (USD) by true outcome × decision — used only for tuning & reporting.
+  # Assumptions documented in README; keep conservative for interviews.
+  costs:
+    approve:
+      on_track: 0
+      delayed: 75000
+      failed: 450000
+    reject:
+      on_track: 30000
+      delayed: 5000
+      failed: 0
+    manual_review:
+      on_track: 8000
+      delayed: 40000
+      failed: 180000
+  threshold_search:
+    low_quantiles: null   # null → use engine defaults
+    high_quantiles: null
+
+outputs:
+  dir: outputs

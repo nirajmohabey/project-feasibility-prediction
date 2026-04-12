@@ -1,0 +1,133 @@
+# Project Risk Scoring & Decision System
+
+## 1. Executive summary
+
+End-to-end **tabular ML system** that scores **planning-time** project risk, estimates outcome probabilities (on-track / delayed / failed), and maps scores to **approve / manual review / reject** using **validation-tuned thresholds** and an explicit **cost model**. The default data are **synthetic** from a documented **multinomial logit DGP** (≥ 5k rows, fixed seed, no post-outcome leakage). One command runs training, evaluation, decision tuning, and structured exports.
+
+## 2. Problem
+
+Organizations green-light projects with incomplete information. The goal is to use **only charter / planning observables** (duration and budget estimates, team size, complexity, committed capacity, pre-identified risk flags) to:
+
+1. Predict **multiclass operational outcomes** after execution.
+2. Convert probabilities into **gate decisions** that balance failure exposure, delay cost, and opportunity cost of false rejection.
+
+This is **not** earned-value or retrospective forecasting: realized duration and spend are **not** model inputs.
+
+## 3. System overview
+
+| Stage | Location | Role |
+|--------|-----------|------|
+| Data | `data/generate_synthetic.py` | DGP or external CSV |
+| Preprocess | `pipeline/preprocess.py` | `StandardScaler` on numeric planning features |
+| Models | `models/train.py` | Logistic regression (baseline) + random forest |
+| Evaluation | `evaluation/metrics.py` | Multiclass ROC-AUC (OvR macro), P/R/F1, confusion matrix |
+| Decisions | `decision_engine/engine.py` | Risk score, cost-based threshold search on **val** |
+| Config | `configs/default.yaml` | Seeds, splits, costs, weights |
+| Entry | `run.py` | Orchestrates full pipeline |
+
+**Outputs** (written to `outputs/`):
+
+- `predictions.csv` — held-out test: IDs, labels, class probabilities, model name  
+- `decisions.csv` — same split: risk score, decision, textual explanation  
+- `metrics.json` — test metrics, chosen model, thresholds, business cost summary  
+
+## 4. Data
+
+### Synthetic DGP (default)
+
+Defined in code: six **planning-only** features drive a **multinomial logit** over three outcomes (`on_track`, `delayed`, `failed`). Coefficients encode plausible stress: higher complexity, lower resource allocation, more risk indicators, and tighter schedules/budgets shift mass toward worse classes. **No** realized KPIs appear in \(X\).
+
+- **Rows:** configurable (`n_samples` in YAML, default 8,000; minimum enforced 5,000).  
+- **Reproducibility:** `seed` in YAML → fixed NumPy Generator.  
+- **Snapshot:** each run saves `data/raw/synthetic_planning_snapshot.csv` (gitignored) for inspection.
+
+### External data (optional)
+
+Set `data.external_csv` in `configs/default.yaml` to a CSV path **relative to repo root** with columns:
+
+`estimated_duration_days`, `estimated_budget_k`, `team_size`, `project_complexity`, `resource_allocation`, `risk_indicator_count`, `outcome` (integers 0/1/2).
+
+You are responsible for ensuring **no leakage** (no post-outcome fields).
+
+## 5. Modeling
+
+- **Splits:** stratified train / validation / test (`test_fraction` = 0.2; validation = 0.25 of remaining 80%).  
+- **Preprocessing:** fit on **train** only; same transformer for val/test.  
+- **Class imbalance:** `class_weight='balanced'` on both estimators.  
+- **Models:**  
+  - Multinomial **logistic regression** (LBFGS, `max_iter=2000`)  
+  - **Random forest** (200 trees, `min_samples_leaf=2`)  
+- **Selection:** higher **macro F1 on validation** unless `models.selected_by: fixed` with `fixed_model`.
+
+**Test metrics** (see `metrics.json`): macro / weighted precision, recall, F1; macro ROC-AUC OvR; per-class F1; confusion matrix; per-class OvR ROC-AUC where defined.
+
+## 6. Decision logic
+
+1. **Risk score** (configurable):  
+   \(\text{risk} = \sum_c w_c \, P(Y=c)\) with default \(w_{\text{on\_track}}=0\), \(w_{\text{delayed}}=0.35\), \(w_{\text{failed}}=0.65\).
+
+2. **Thresholds** `t_low`, `t_high` (absolute risk scale):  
+   - `risk ≤ t_low` → **approve**  
+   - `risk ≥ t_high` → **reject**  
+   - else → **manual_review**
+
+3. **Tuning:** grid over **quantiles** of validation risk scores; choose `(t_low, t_high)` minimizing **mean cost per project** on validation using the cost table in YAML (approve / reject / manual_review × true outcome).
+
+4. **Explainability:** each test row gets a string with decision, thresholds, and class probabilities (`decisions.csv`).
+
+Thresholds and weights are **not** learned by the classifier; they are **policy parameters** tuned on validation — defensible in interviews (separate from model fitting).
+
+## 7. Business impact
+
+The YAML **cost table** encodes **illustrative USD assumptions** (delay cost, failure write-off, opportunity cost of rejecting a good project, review overhead). They are **conservative placeholders** for engineering the gate — replace with finance-approved numbers before any production use.
+
+`metrics.json` reports on the **test** split:
+
+- `business_metrics_test_usd_per_project.policy_tuned` — mean cost under tuned policy  
+- `counterfactual_always_approve` / `counterfactual_always_reject` — naive baselines  
+- `expected_loss_delta_vs_always_approve` — incremental effect of the policy vs always-approve  
+
+These are **counterfactual accounting exercises** on held-out labels, not claimed realized savings.
+
+## 8. Results
+
+After `python run.py`, inspect:
+
+- Console summary (model, key test metrics, thresholds, business block)  
+- `outputs/metrics.json` for full numbers  
+- `outputs/predictions.csv` and `outputs/decisions.csv` for row-level audit  
+
+Exact numbers vary slightly with sklearn version; structure and methodology are stable.
+
+## 9. Limitations
+
+- **Synthetic default data** are plausible but not a substitute for domain validation.  
+- **Linear / tree models** on six features omit text, dependencies graph, and stakeholder signals.  
+- **Cost model** is static; real programs have dynamic capacity and portfolio effects.  
+- **Threshold search** is a coarse quantile grid; production systems may need constrained optimization or simulation.  
+- **No online serving layer** — batch scoring API is left as a thin wrapper if needed.
+
+## Run
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate   # Windows
+pip install -r requirements.txt
+python run.py
+```
+
+Optional: `python run.py --config configs/default.yaml`
+
+## Layout
+
+```
+data/                 # DGP + raw snapshot directory
+pipeline/             # Preprocessing
+models/               # Training
+evaluation/           # Metrics
+decision_engine/      # Risk + thresholds
+configs/              # YAML
+outputs/              # Generated CSV + JSON
+run.py
+requirements.txt
+```
