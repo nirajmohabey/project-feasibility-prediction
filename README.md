@@ -1,8 +1,8 @@
-# Project Risk Scoring & Decision System
+# Project risk scoring
 
 ## 1. Executive summary
 
-End-to-end **tabular ML system** that scores **planning-time** project risk, estimates outcome probabilities (on-track / delayed / failed), and maps scores to **approve / manual review / reject** using **validation-tuned thresholds** and an explicit **cost model**. The default data are **synthetic** from a documented **multinomial logit DGP** (≥ 5k rows, fixed seed, no post-outcome leakage). One command runs training, evaluation, decision tuning, and structured exports.
+Estimate the likelihood that a project finishes on time, runs late, or fails. The example uses synthetic planning data to show how the cost of a wrong decision affects approval thresholds.
 
 ## 2. Problem
 
