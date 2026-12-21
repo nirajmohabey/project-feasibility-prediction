@@ -47,6 +47,7 @@ from decision_engine.engine import (
 )
 from evaluation.metrics import evaluate_multiclass
 from models.train import fit_models, get_estimator
+from pipeline.external import read_projects
 from pipeline.preprocess import build_preprocessor, feature_columns
 
 
@@ -61,7 +62,7 @@ def load_or_generate_data(cfg: dict, seed: int) -> pd.DataFrame:
         p = ROOT / ext
         if not p.is_file():
             raise FileNotFoundError(f"external_csv not found: {p}")
-        return pd.read_csv(p)
+        return read_projects(p)
     n = int(cfg.get("n_samples", 8000))
     if n < 5000:
         raise ValueError("n_samples must be >= 5000 per project requirements.")

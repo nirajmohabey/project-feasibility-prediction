@@ -1,5 +1,11 @@
 # Project risk scoring
 
+### External training data
+
+Supply a UTF-8 CSV of at most 6 MiB and 40,000 records, one record per line. Each line can use up to 1,024 bytes and each field up to 64 characters. Use just the six planning features and `outcome`. Omit the derived `outcome_label` column when reusing a generated snapshot.
+
+The accepted ranges follow the synthetic generator. Use 14–800 days, a budget of 10–5,000 thousand USD, 2–44 team members, complexity 1–5, allocation 0–1 and 0–25 risk indicators. Counts, complexity and outcome must be integers. Include at least 20 records per outcome (0, 1 and 2) for the default stratified split. Training uses a single worker with 200 trees limited to depth 16 and 1,024 leaves each.
+
 ## 1. Executive summary
 
 Estimate the likelihood that a project finishes on time, runs late, or fails. The example uses synthetic planning data to show how the cost of a wrong decision affects approval thresholds.

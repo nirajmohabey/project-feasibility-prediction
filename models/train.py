@@ -9,6 +9,7 @@ import numpy as np
 from sklearn.base import BaseEstimator
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from threadpoolctl import threadpool_limits
 
 
 @dataclass
@@ -35,11 +36,12 @@ def fit_models(
 
     forest_kw: dict[str, Any] = {
         "n_estimators": 200,
-        "max_depth": None,
+        "max_depth": 16,
+        "max_leaf_nodes": 1024,
         "min_samples_leaf": 2,
         "class_weight": "balanced",
         "random_state": random_state,
-        "n_jobs": -1,
+        "n_jobs": 1,
     }
     if forest_params:
         forest_kw.update(forest_params)
@@ -47,8 +49,9 @@ def fit_models(
     logistic = LogisticRegression(**log_kw)
     forest = RandomForestClassifier(**forest_kw)
 
-    logistic.fit(X_train, y_train)
-    forest.fit(X_train, y_train)
+    with threadpool_limits(limits=1):
+        logistic.fit(X_train, y_train)
+        forest.fit(X_train, y_train)
 
     return ModelBundle(logistic=logistic, forest=forest)
 

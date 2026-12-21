@@ -4,7 +4,7 @@ seed: 42
 n_samples: 8000
 
 data:
-  # Optional path to CSV with same columns as synthetic data; if null, DGP runs in memory.
+  # Optional CSV with the six feature columns and outcome only. See README for limits.
   external_csv: null
 
 split:
