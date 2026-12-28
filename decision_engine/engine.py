@@ -19,6 +19,8 @@ class ThresholdResult:
     t_low: float
     t_high: float
     expected_cost_per_project_val: float
+    # Set when validation risk cannot separate projects, so one decision applies to all.
+    constant_policy: str | None = None
 
 
 def compute_risk_scores(
@@ -57,6 +59,31 @@ def _cost_of_decision(
     return float(costs[decision][y_name])
 
 
+def _constant_policy(
+    risk_val: np.ndarray,
+    y_val: np.ndarray,
+    costs: dict[str, dict[str, float]],
+    label_names: dict[int, str],
+) -> ThresholdResult:
+    """
+    Cheapest single decision for every project. Ties go to review, then reject.
+    The thresholds are finite and far outside any score the weights can produce.
+    """
+    limit = 1e6 * (1.0 + float(np.max(np.abs(risk_val))))
+    options = {
+        "manual_review": (-limit, limit),
+        "reject": (-2 * limit, -limit),
+        "approve": (limit, 2 * limit),
+    }
+    mean_cost = {
+        d: float(np.mean([_cost_of_decision(d, int(y), costs, label_names) for y in y_val]))
+        for d in options
+    }
+    decision = min(options, key=mean_cost.__getitem__)
+    t_low, t_high = options[decision]
+    return ThresholdResult(t_low, t_high, mean_cost[decision], constant_policy=decision)
+
+
 def tune_thresholds(
     risk_val: np.ndarray,
     y_val: np.ndarray,
@@ -66,9 +93,14 @@ def tune_thresholds(
     grid_high_quantiles: np.ndarray | None = None,
 ) -> ThresholdResult:
     """
-    Search (t_low, t_high) as quantiles of risk on validation data.
+    Search (t_low, t_high) as quantiles of risk on validation data. When the scores are
+    too tied for any pair, fall back to the cheapest single decision.
     """
-    rq = risk_val.reshape(-1)
+    rq = np.asarray(risk_val, dtype=float).reshape(-1)
+    if not len(rq) or len(rq) != len(y_val):
+        raise ValueError("Threshold search needs one risk score per validation project.")
+    if not np.isfinite(rq).all():
+        raise ValueError("Validation risk scores must be finite.")
     if grid_low_quantiles is None:
         grid_low_quantiles = np.linspace(0.05, 0.45, 20)
     if grid_high_quantiles is None:
@@ -95,6 +127,10 @@ def tune_thresholds(
                     t_high=t_high,
                     expected_cost_per_project_val=mean_c,
                 )
+    if not np.isfinite(best.expected_cost_per_project_val):
+        best = _constant_policy(rq, y_val, costs, label_names)
+        if not np.isfinite(best.expected_cost_per_project_val):
+            raise ValueError("Decision costs must be finite numbers.")
     return best
 
 

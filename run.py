@@ -69,7 +69,7 @@ def load_or_generate_data(cfg: dict, seed: int) -> pd.DataFrame:
     return generate_project_dataset(n_samples=n, random_state=seed)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Project risk scoring pipeline")
     parser.add_argument(
         "--config",
@@ -77,7 +77,7 @@ def main() -> None:
         default=ROOT / "configs" / "default.yaml",
         help="Path to YAML config",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
     seed = int(cfg.get("seed", 42))
@@ -234,8 +234,6 @@ def main() -> None:
             "model": model_display,
         }
     )
-    pred_df.to_csv(out_dir / "predictions.csv", index=False)
-
     dec_df = pd.DataFrame(
         {
             "project_id": id_test,
@@ -245,8 +243,6 @@ def main() -> None:
             "y_true_label": [label_names[int(v)] for v in y_test],
         }
     )
-    dec_df.to_csv(out_dir / "decisions.csv", index=False)
-
     metrics_blob = {
         "random_seed": seed,
         "n_total": len(df),
@@ -270,6 +266,7 @@ def main() -> None:
             "t_low": tuned.t_low,
             "t_high": tuned.t_high,
             "tuned_on": "validation_set",
+            "constant_policy": tuned.constant_policy,
             "expected_cost_per_project_usd_validation": tuned.expected_cost_per_project_val,
         },
         "business_metrics_test_usd_per_project": {
@@ -285,8 +282,13 @@ def main() -> None:
         ),
     }
 
-    with open(out_dir / "metrics.json", "w", encoding="utf-8") as f:
-        json.dump(_json_sanitize(metrics_blob), f, indent=2)
+    # Reject NaN and infinity before writing, so a bad run leaves the earlier files alone.
+    metrics_text = json.dumps(_json_sanitize(metrics_blob), indent=2, allow_nan=False)
+    if not np.isfinite(risk_test).all():
+        raise ValueError("Test risk scores must be finite.")
+    pred_df.to_csv(out_dir / "predictions.csv", index=False)
+    dec_df.to_csv(out_dir / "decisions.csv", index=False)
+    (out_dir / "metrics.json").write_text(metrics_text, encoding="utf-8")
 
     summary = {k: metrics_blob[k] for k in ("model_selected", "test_metrics", "decision_thresholds", "business_metrics_test_usd_per_project")}
     print(json.dumps(_json_sanitize(summary), indent=2))

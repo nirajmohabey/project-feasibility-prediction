@@ -34,6 +34,9 @@ def evaluate_multiclass(
         )
     except ValueError:
         out["roc_auc_macro_ovr"] = None
+    # Newer scikit-learn returns NaN instead of raising when a class is absent.
+    if out["roc_auc_macro_ovr"] is not None and not np.isfinite(out["roc_auc_macro_ovr"]):
+        out["roc_auc_macro_ovr"] = None
 
     out["precision_macro"] = float(
         precision_score(y_true, y_pred, average="macro", labels=labels, zero_division=0)

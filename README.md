@@ -79,6 +79,8 @@ You are responsible for ensuring **no leakage** (no post-outcome fields).
 
 3. **Tuning:** grid over **quantiles** of validation risk scores; choose `(t_low, t_high)` minimizing **mean cost per project** on validation using the cost table in YAML (approve / reject / manual_review × true outcome).
 
+   If the validation scores are too tied to place two thresholds, for example when every planning feature is constant, the run applies the cheapest single decision to all projects. `decision_thresholds.constant_policy` in `metrics.json` names it, and is `null` otherwise.
+
 4. **Explainability:** each test row gets a string with decision, thresholds, and class probabilities (`decisions.csv`).
 
 Thresholds and weights are **not** learned by the classifier; they are **policy parameters** tuned on validation — defensible in interviews (separate from model fitting).
@@ -123,6 +125,8 @@ python run.py
 ```
 
 Optional: `python run.py --config configs/default.yaml`
+
+Tests: `pip install pytest`, then `python -m pytest -q`
 
 ## Layout
 
