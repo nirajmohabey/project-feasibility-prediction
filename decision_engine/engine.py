@@ -33,7 +33,6 @@ def compute_risk_scores(
     risk = sum_k w[outcome_k] * P(class k), with w[on_track]=0 typically.
     class_order aligns columns of proba with indices 0..K-1.
     """
-    name_by_class = {label_to_name[c]: c for c in class_order}
     w_vec = np.zeros(len(class_order))
     for i, c in enumerate(class_order):
         name = label_to_name[c]
