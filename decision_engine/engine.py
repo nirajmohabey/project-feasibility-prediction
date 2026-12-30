@@ -92,8 +92,9 @@ def tune_thresholds(
     grid_high_quantiles: np.ndarray | None = None,
 ) -> ThresholdResult:
     """
-    Search (t_low, t_high) as quantiles of risk on validation data. When the scores are
-    too tied for any pair, fall back to the cheapest single decision.
+    Search (t_low, t_high) as quantiles of risk on validation data. The search may leave
+    either side open, so it can approve nobody, reject nobody or skip review. The cheapest
+    single decision for every project wins unless a pair of thresholds beats it.
     """
     rq = np.asarray(risk_val, dtype=float).reshape(-1)
     if not len(rq) or len(rq) != len(y_val):
@@ -101,35 +102,36 @@ def tune_thresholds(
     if not np.isfinite(rq).all():
         raise ValueError("Validation risk scores must be finite.")
     if grid_low_quantiles is None:
-        grid_low_quantiles = np.linspace(0.05, 0.45, 20)
+        grid_low_quantiles = np.linspace(0.0, 1.0, 21)
     if grid_high_quantiles is None:
-        grid_high_quantiles = np.linspace(0.55, 0.95, 20)
+        grid_high_quantiles = np.linspace(0.0, 1.0, 21)
+
+    y = np.asarray(y_val).astype(int)
+    cost = {d: np.array([_cost_of_decision(d, int(v), costs, label_names) for v in y]) for d in costs}
+
+    # One open end per side, so the search may approve nobody, reject nobody or skip review.
+    limit = 1e6 * (1.0 + float(np.max(np.abs(rq))))
+    lows = [-limit, *(float(np.quantile(rq, q)) for q in grid_low_quantiles)]
+    highs = [*(float(np.quantile(rq, q)) for q in grid_high_quantiles), limit]
 
     best = ThresholdResult(t_low=0.0, t_high=1.0, expected_cost_per_project_val=float("inf"))
-
-    for ql in grid_low_quantiles:
-        for qh in grid_high_quantiles:
-            if qh <= ql + 1e-6:
-                continue
-            t_low = float(np.quantile(rq, ql))
-            t_high = float(np.quantile(rq, qh))
+    for t_low in lows:
+        for t_high in highs:
             if t_high <= t_low + 1e-9:
                 continue
-            total = 0.0
-            for r, y in zip(risk_val, y_val):
-                d = _decision_for_risk(float(r), t_low, t_high)
-                total += _cost_of_decision(d, int(y), costs, label_names)
-            mean_c = total / len(y_val)
+            approve, reject = rq <= t_low, rq >= t_high
+            mean_c = float(
+                np.where(approve, cost["approve"], np.where(reject, cost["reject"], cost["manual_review"])).mean()
+            )
             if mean_c < best.expected_cost_per_project_val:
-                best = ThresholdResult(
-                    t_low=t_low,
-                    t_high=t_high,
-                    expected_cost_per_project_val=mean_c,
-                )
+                best = ThresholdResult(t_low=t_low, t_high=t_high, expected_cost_per_project_val=mean_c)
+
+    # A model-based policy has to beat treating every project the same way.
+    constant = _constant_policy(rq, y, costs, label_names)
+    if not best.expected_cost_per_project_val < constant.expected_cost_per_project_val:
+        best = constant
     if not np.isfinite(best.expected_cost_per_project_val):
-        best = _constant_policy(rq, y_val, costs, label_names)
-        if not np.isfinite(best.expected_cost_per_project_val):
-            raise ValueError("Decision costs must be finite numbers.")
+        raise ValueError("Decision costs must be finite numbers.")
     return best
 
 
