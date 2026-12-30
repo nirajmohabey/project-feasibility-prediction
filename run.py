@@ -166,8 +166,8 @@ def main(argv: list[str] | None = None) -> None:
     tq = dec_cfg.get("threshold_search", {})
     qlow = tq.get("low_quantiles")
     qhigh = tq.get("high_quantiles")
-    qlow_a = np.linspace(0.05, 0.45, 20) if qlow is None else np.array(qlow, dtype=float)
-    qhigh_a = np.linspace(0.55, 0.95, 20) if qhigh is None else np.array(qhigh, dtype=float)
+    qlow_a = None if qlow is None else np.array(qlow, dtype=float)
+    qhigh_a = None if qhigh is None else np.array(qhigh, dtype=float)
 
     tuned = tune_thresholds(
         risk_val,
@@ -207,6 +207,9 @@ def main(argv: list[str] | None = None) -> None:
 
     baseline_approve = cost_always(y_test, "approve")
     baseline_reject = cost_always(y_test, "reject")
+    baseline_review = cost_always(y_test, "manual_review")
+    simple = {"always_approve": baseline_approve, "always_reject": baseline_reject, "always_manual_review": baseline_review}
+    best_simple = min(simple, key=simple.__getitem__)
 
     explanations = [
         explain_decision(
@@ -273,6 +276,9 @@ def main(argv: list[str] | None = None) -> None:
             "policy_tuned": cost_policy,
             "counterfactual_always_approve": baseline_approve,
             "counterfactual_always_reject": baseline_reject,
+            "counterfactual_always_manual_review": baseline_review,
+            "best_simple_policy": best_simple,
+            "expected_loss_delta_vs_best_simple_policy": cost_policy - simple[best_simple],
             "expected_loss_delta_vs_always_approve": cost_policy - baseline_approve,
         },
         "risk_weights": weights,

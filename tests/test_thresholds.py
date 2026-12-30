@@ -89,3 +89,29 @@ def test_failed_run_keeps_earlier_outputs(tmp_path):
     with pytest.raises(ValueError, match="finite"):
         project_run(tmp_path, costs)
     assert {p.read_text() for p in out.iterdir()} == {"earlier"}
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_tuned_policy_never_loses_to_a_single_decision(seed):
+    """The old search always kept 5% approved and 10% in review, even when rejecting all was cheaper."""
+    rng = np.random.default_rng(seed)
+    y = rng.choice([0, 1, 2], 400, p=[0.5, 0.3, 0.2])
+    risk = np.clip(0.1 * y + rng.normal(0.2, 0.15, 400), 0, 0.65)
+    tuned = tune_thresholds(risk, y, COSTS, NAMES)
+    singles = [np.mean([COSTS[d][NAMES[v]] for v in y]) for d in COSTS]
+    assert tuned.expected_cost_per_project_val <= min(singles) + 1e-9
+
+
+def test_useless_scores_fall_back_to_the_cheapest_decision():
+    y = np.tile([0, 1, 2, 2], 50)
+    risk = np.repeat(np.linspace(0.1, 0.6, 50), 4)  # Every score has the same mix of outcomes.
+    tuned = tune_thresholds(risk, y, COSTS, NAMES)
+    assert tuned.constant_policy == "reject"
+
+
+def test_custom_quantiles_are_still_respected():
+    y = np.repeat([0, 1, 2], 40)
+    risk = np.linspace(0, 0.65, 120)
+    tuned = tune_thresholds(risk, y, COSTS, NAMES, np.array([0.2]), np.array([0.7]))
+    allowed_low = {pytest.approx(np.quantile(risk, 0.2))}
+    assert tuned.t_low < 0 or any(tuned.t_low == a for a in allowed_low)

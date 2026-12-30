@@ -77,7 +77,7 @@ You are responsible for ensuring **no leakage** (no post-outcome fields).
    - `risk ≥ t_high` → **reject**  
    - else → **manual_review**
 
-3. **Tuning:** grid over **quantiles** of validation risk scores; choose `(t_low, t_high)` minimizing **mean cost per project** on validation using the cost table in YAML (approve / reject / manual_review × true outcome).
+3. **Tuning:** search pairs of **quantiles** of validation risk scores, from 0 to 1, and minimize **mean cost per project** on validation using the cost table in YAML. Either side may stay open, so the policy can approve nobody, reject nobody or skip review. The pair is used only if it beats the cheapest single decision for every project.
 
    If the validation scores are too tied to place two thresholds, for example when every planning feature is constant, the run applies the cheapest single decision to all projects. `decision_thresholds.constant_policy` in `metrics.json` names it, and is `null` otherwise.
 
@@ -92,7 +92,8 @@ The YAML **cost table** encodes **illustrative USD assumptions** (delay cost, fa
 `metrics.json` reports on the **test** split:
 
 - `business_metrics_test_usd_per_project.policy_tuned` — mean cost under tuned policy  
-- `counterfactual_always_approve` / `counterfactual_always_reject` — naive baselines  
+- `counterfactual_always_approve` / `counterfactual_always_reject` / `counterfactual_always_manual_review` — naive baselines
+- `best_simple_policy` and `expected_loss_delta_vs_best_simple_policy` — the comparison that matters. A negative delta means the tuned policy is cheaper
 - `expected_loss_delta_vs_always_approve` — incremental effect of the policy vs always-approve  
 
 These are **counterfactual accounting exercises** on held-out labels, not claimed realized savings.
@@ -104,6 +105,8 @@ After `python run.py`, inspect:
 - Console summary (model, key test metrics, thresholds, business block)  
 - `outputs/metrics.json` for full numbers  
 - `outputs/predictions.csv` and `outputs/decisions.csv` for row-level audit  
+
+On the default synthetic data the tuned policy costs about $14,100 per project on the test split. Rejecting every project costs $16,225 and approving every project costs $115,125. Earlier versions could not consider rejecting most projects and cost about $19,900.
 
 Exact numbers vary slightly with sklearn version; structure and methodology are stable.
 
