@@ -112,6 +112,10 @@ def test_useless_scores_fall_back_to_the_cheapest_decision():
 def test_custom_quantiles_are_still_respected():
     y = np.repeat([0, 1, 2], 40)
     risk = np.linspace(0, 0.65, 120)
-    tuned = tune_thresholds(risk, y, COSTS, NAMES, np.array([0.2]), np.array([0.7]))
-    allowed_low = {pytest.approx(np.quantile(risk, 0.2))}
-    assert tuned.t_low < 0 or any(tuned.t_low == a for a in allowed_low)
+    narrow = tune_thresholds(risk, y, COSTS, NAMES, np.array([0.2]), np.array([0.7]))
+    full = tune_thresholds(risk, y, COSTS, NAMES)
+    assert full.expected_cost_per_project_val <= narrow.expected_cost_per_project_val
+    if narrow.constant_policy is None:
+        # Each side is the requested quantile or left open.
+        assert narrow.t_low < 0 or narrow.t_low == pytest.approx(np.quantile(risk, 0.2))
+        assert narrow.t_high > 1 or narrow.t_high == pytest.approx(np.quantile(risk, 0.7))
